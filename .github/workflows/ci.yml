@@ -4,16 +4,24 @@ on:
   push:
     branches:
       - main
+    paths:
+      - 'src/**'
+      - 'pom.xml'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - '.github/workflows/**'
   pull_request:
     branches:
       - main
     paths:
       - 'src/**'
       - 'pom.xml'
-      - '.github/workflows/ci.yml'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - '.github/workflows/**'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -70,10 +78,60 @@ jobs:
           if-no-files-found: error
 
       - name: Analyze with SonarQube Cloud
-        if: ${{ !cancelled() && github.event_name == 'push' && steps.coverage.outcome == 'success' }}
+        if: >-
+          ${{ !cancelled() && github.event_name == 'push' &&
+              matrix.os == 'ubuntu-latest' && matrix.java == '17' &&
+              steps.coverage.outcome == 'success' }}
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: >-
           mvn --batch-mode --no-transfer-progress
           org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar
           -Dsonar.java.jdkHome="$JAVA_HOME"
+
+  docker:
+    name: Docker image (build and artifact)
+    needs: unit-tests
+    runs-on: ubuntu-latest
+    env:
+      IMAGE_NAME: derfda180155/ci-cd-uebung
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Set image tag from short commit SHA
+        id: image
+        shell: bash
+        run: |
+          short_sha="${GITHUB_SHA::7}"
+          echo "short_sha=$short_sha" >> "$GITHUB_OUTPUT"
+          echo "tag=${IMAGE_NAME}:$short_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Build Docker image with short SHA
+        uses: docker/build-push-action@v7
+        env:
+          # Keep the artifact list focused on the image and test reports.
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: ${{ steps.image.outputs.tag }}
+
+      - name: Export Docker image as tar
+        env:
+          IMAGE_TAG: ${{ steps.image.outputs.tag }}
+          SHORT_SHA: ${{ steps.image.outputs.short_sha }}
+        run: docker save --output "image-${SHORT_SHA}.tar" "$IMAGE_TAG"
+
+      - name: Upload Docker image artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: docker-image-${{ steps.image.outputs.short_sha }}
+          path: image-${{ steps.image.outputs.short_sha }}.tar
+          if-no-files-found: error
+          compression-level: 0
