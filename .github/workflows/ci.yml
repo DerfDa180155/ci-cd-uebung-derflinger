@@ -160,6 +160,42 @@ jobs:
           print(f"TOTAL: {len(report['matches'])}")
           PY
 
+      - name: Trivy image scan (JSON report)
+        id: trivy
+        uses: aquasecurity/trivy-action@v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: docker
+        with:
+          image-ref: ${{ steps.image.outputs.tag }}
+          version: 'v0.77.0'
+          scanners: vuln
+          format: json
+          output: trivy-image-report.json
+          list-all-pkgs: true
+          exit-code: '0'
+
+      - name: Show Trivy scan summary
+        shell: bash
+        run: |
+          trivy --cache-dir .cache/trivy --version
+          python - <<'PY'
+          import json
+          from collections import Counter
+
+          with open("trivy-image-report.json", encoding="utf-8") as report_file:
+              report = json.load(report_file)
+
+          print(f"Scanned image: {report['ArtifactName']}")
+          counts = Counter(
+              vulnerability["Severity"]
+              for result in report.get("Results", [])
+              for vulnerability in (result.get("Vulnerabilities") or [])
+          )
+          for severity in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"):
+              print(f"{severity}: {counts[severity]}")
+          print(f"TOTAL: {sum(counts.values())}")
+          PY
+
       - name: Export Docker image as tar
         env:
           IMAGE_TAG: ${{ steps.image.outputs.tag }}
