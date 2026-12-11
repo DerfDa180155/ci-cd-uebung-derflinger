@@ -122,6 +122,36 @@ jobs:
           push: false
           tags: ${{ steps.image.outputs.tag }}
 
+      - name: Grype image scan (JSON report)
+        id: grype
+        uses: anchore/scan-action@v7.4.3
+        with:
+          image: ${{ steps.image.outputs.tag }}
+          grype-version: '0.122.1'
+          output-format: json
+          output-file: grype-image-report.json
+          severity-cutoff: high
+          fail-build: false
+
+      - name: Show Grype scan summary
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          from collections import Counter
+
+          with open("grype-image-report.json", encoding="utf-8") as report_file:
+              report = json.load(report_file)
+
+          print(f"Grype version: {report['descriptor']['version']}")
+          print(f"Scanned image: {report['source']['target']['userInput']}")
+          print(f"Database built: {report['descriptor']['db']['status']['built']}")
+          counts = Counter(match["vulnerability"]["severity"] for match in report["matches"])
+          for severity in ("Critical", "High", "Medium", "Low", "Negligible", "Unknown"):
+              print(f"{severity.upper()}: {counts[severity]}")
+          print(f"TOTAL: {len(report['matches'])}")
+          PY
+
       - name: Export Docker image as tar
         env:
           IMAGE_TAG: ${{ steps.image.outputs.tag }}
