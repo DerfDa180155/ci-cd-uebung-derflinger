@@ -133,6 +133,14 @@ jobs:
           severity-cutoff: high
           fail-build: false
 
+      - name: Upload Grype JSON report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: grype-report-${{ steps.image.outputs.short_sha }}
+          path: grype-image-report.json
+          if-no-files-found: error
+
       - name: Show Grype scan summary
         shell: bash
         run: |
