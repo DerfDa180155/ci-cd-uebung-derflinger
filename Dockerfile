@@ -4,13 +4,14 @@ WORKDIR /app
 
 COPY pom.xml .
 COPY src/ src/
-RUN mvn --batch-mode --no-transfer-progress package
+RUN mvn --batch-mode --no-transfer-progress package dependency:copy-dependencies -DincludeScope=runtime
 
-# The runtime image only needs a JRE and the built JAR.
+# Include runtime dependencies so the scanners can inspect the UE04 vulnerable library.
 FROM eclipse-temurin:17-jre AS runtime
 WORKDIR /app
 
 COPY --from=build /app/target/ci-cd-uebung-1.0.0.jar /app/app.jar
+COPY --from=build /app/target/dependency/ /app/lib/
 
 USER 10001:10001
-ENTRYPOINT ["java", "-cp", "/app/app.jar", "com.example.cicd.App"]
+ENTRYPOINT ["java", "-cp", "/app/app.jar:/app/lib/*", "com.example.cicd.App"]
